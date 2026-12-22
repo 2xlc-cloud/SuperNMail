@@ -5,6 +5,7 @@ import re
 import smtplib
 import ssl
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from email import policy
 from email.headerregistry import Address
 from email.message import EmailMessage
@@ -59,7 +60,7 @@ def folders(client):
 def special_folder(client, role):
     """The folder for sent copies or drafts: the one the server marks, else the one highest in the tree."""
     data = checked(client.list())
-    flag = {"sent": rb"\sent", "drafts": rb"\drafts"}[role]
+    flag = {"sent": rb"\sent", "drafts": rb"\drafts", "trash": rb"\trash"}[role]
     marked = []
     for item in data:
         match = LIST_LINE.match(item[0] if isinstance(item, tuple) else item or b"")
@@ -99,6 +100,91 @@ def empty_folder(client, folder):
         checked(client.uid("STORE", chunk, "+FLAGS.SILENT", r"(\Deleted)"))
         checked(client.uid("EXPUNGE", chunk))
     return len(uids)
+
+
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def imap_day(day):
+    return f"{day.day}-{MONTHS[day.month - 1]}-{day.year}"
+
+
+def removes_for_good(client, folder):
+    """In the trash and spam folder cleaning up deletes; everywhere else it moves to the trash."""
+    found = next((f for f in folders(client) if f[0] == folder), None)
+    if found is None:
+        raise MailError("Ordner nicht gefunden.")
+    return found[2] in ("trash", "junk")
+
+
+def cleanup_find(client, data, shown=100):
+    """The messages of exactly one folder (never its subfolders) that meet all criteria."""
+    folder = data["folder"]
+    since, until, sender, subject = (str(data.get(key) or "").strip()
+                                     for key in ("since", "until", "sender", "subject"))
+    if any(len(text) > 200 or any(ch in text for ch in "\r\n\0") for text in (sender, subject)):
+        raise ValueError
+    if not (since or until or sender or subject):
+        raise MailError("Bitte mindestens ein Kriterium angeben.")
+    criteria = ["UNDELETED"]
+    if since:
+        criteria += ["SENTSINCE", imap_day(date.fromisoformat(since))]
+    if until:  # Including that day; IMAP only knows "before".
+        criteria += ["SENTBEFORE", imap_day(date.fromisoformat(until) + timedelta(days=1))]
+    permanent = removes_for_good(client, folder)
+    if getattr(client, "sock", None):
+        client.sock.settimeout(120)
+    validity = select(client, folder)
+    found = None
+    # One search per text: a command can carry only one literal (needed for umlauts).
+    for key, text in [(key, text) for key, text in (("FROM", sender), ("SUBJECT", subject)) if text] or [(None, "")]:
+        if key:
+            client.literal = text.encode("utf8")
+            hits = checked(client.uid("SEARCH", "CHARSET", "UTF-8", *criteria, key))
+        else:
+            hits = checked(client.uid("SEARCH", None, *criteria))
+        numbers = set(map(int, hits[0].split()))
+        found = numbers if found is None else found & numbers
+    newest = sorted(found, reverse=True)[:shown]
+    rows = {}
+    if newest:
+        fields = "(UID BODY.PEEK[HEADER.FIELDS (DATE FROM SUBJECT)])"
+        for meta, raw in fetch_parts(checked(client.uid("FETCH", ",".join(map(str, newest)), fields))):
+            sender_text, _, subject_text, sent, _ = safe_parse_mail(raw, 0)
+            rows[number(meta, b"UID")] = dict(sender=sender_text, subject=subject_text, sent=sent)
+    return dict(total=len(found), validity=validity, ids=",".join(number_set(found)), permanent=permanent,
+                rows=[rows[i] for i in newest if i in rows])
+
+
+def cleanup_delete(client, data):
+    """Remove exactly the messages that cleanup_find showed; mail that arrived since then stays."""
+    folder, ids = data["folder"], data["ids"]
+    if not isinstance(ids, str) or not re.fullmatch(r"\d{1,10}(:\d{1,10})?(,\d{1,10}(:\d{1,10})?)*", ids):
+        raise ValueError
+    parts = ids.split(",")
+    total = sum(int(part.split(":")[-1]) - int(part.split(":")[0]) + 1 for part in parts)
+    permanent = removes_for_good(client, folder)
+    if permanent:
+        if "UIDPLUS" not in client.capabilities:
+            raise MailError("Der Server unterstützt kein gezieltes Löschen (UIDPLUS).")
+    else:
+        if "MOVE" not in client.capabilities:
+            raise MailError("Der Server unterstützt kein sicheres Verschieben (MOVE).")
+        trash = special_folder(client, "trash")
+        if not trash:
+            raise MailError("Papierkorb fehlt; es wurde nichts gelöscht.")
+    if getattr(client, "sock", None):
+        client.sock.settimeout(120)
+    if select(client, folder, True) != data.get("validity"):
+        raise MailError("Der Ordner hat sich geändert. Bitte neu suchen.")
+    for start in range(0, len(parts), 500):
+        chunk = ",".join(parts[start:start + 500])
+        if permanent:
+            checked(client.uid("STORE", chunk, "+FLAGS.SILENT", r"(\Deleted)"))
+            checked(client.uid("EXPUNGE", chunk))
+        else:
+            checked(client.uid("MOVE", chunk, mailbox_argument(trash)))
+    return dict(count=total, permanent=permanent)
 
 
 def folder_name(name, delimiter):
@@ -335,6 +421,10 @@ class Mailbox:
     def change(self, data):
         folder = data.get("folder")
         with self.connect() as client:
+            if data["action"] == "cleanfind":
+                return cleanup_find(client, data)
+            if data["action"] == "cleandelete":
+                return cleanup_delete(client, data)
             if data["action"] == "empty":
                 return dict(deleted=empty_folder(client, folder))
             if data["action"] == "mkfolder":

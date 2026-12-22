@@ -18,7 +18,8 @@ const paths = {
   power:"M12 2v10M7 5a9 9 0 1 0 10 0", edit:"M3 21l5-1L21 7l-4-4L4 16ZM14 6l4 4",
   clip:"M21 11l-9 9a6 6 0 0 1-8-8l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8",
   minimize:"M5 19h14", close:"M5 5l14 14M19 5 5 19",
-  select:"M4 4h16v16H4Zm4 8 3 3 5-6"
+  select:"M4 4h16v16H4Zm4 8 3 3 5-6",
+  broom:"M19 3l-7 9M8 11l8 6-4 5-9-5Zm-1 7 2-3m2 5 2-3"
 };
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
@@ -196,7 +197,7 @@ function navigation() {
   }
   if (live && box.folders) {
     const tools = element("div","","folderTools");
-    tools.append(button("＋ Neuer Ordner",()=>folderForm(false)));
+    tools.append(button("＋ Neuer Ordner",()=>folderForm(false)),button("⌫ Aufräumen",()=>$("#cleanupOpen").click()));
     const chosen = box.folders.find(f=>f[0]===folder);
     if (chosen && !chosen[2] && folder !== "INBOX") tools.append(button("✎ Umbenennen",()=>folderForm(true)));
     nav.append(tools);
@@ -557,6 +558,83 @@ document.addEventListener("keydown",e=>{
   else if (e.key === "Escape") clearSelection();
   else if (e.key === "Delete" && !e.repeat) { e.preventDefault(); trashSelected(); }
 });
+// Cleaning up: search one folder (without its subfolders), look at the matches, then delete exactly those.
+let cleanFound = null, cleanRun = 0;
+const cleanup = $("#cleanup");
+function cleanReset() {
+  cleanFound = null; ++cleanRun;
+  $("#cleanDelete").hidden = true;
+  $("#cleanStatus").textContent = "";
+  $("#cleanRows").replaceChildren();
+  $("#cleanFind").disabled = false;
+}
+$("#cleanupOpen").onclick = ()=>{
+  if (!live || !box.folders) return;
+  $("#cleanupForm").reset();
+  const choice = $("#cleanFolder");
+  choice.replaceChildren();
+  for (const [name] of box.folders) choice.add(new Option(folderName(name),name));
+  choice.value = folder;
+  cleanup.dataset.account = account;
+  cleanReset();
+  cleanup.showModal();
+};
+$("#cleanupClose").onclick = ()=>cleanup.close();
+cleanup.onclose = cleanReset;
+// Whatever was found belongs to the criteria it was found with.
+$("#cleanupForm").oninput = e=>{
+  if (e.target.id === "cleanAge" && e.target.value) {
+    const day = new Date();
+    day.setMonth(day.getMonth()-Number(e.target.value));
+    $("#cleanUntil").value = [day.getFullYear(),day.getMonth()+1,day.getDate()].map(n=>String(n).padStart(2,"0")).join("-");
+    $("#cleanSince").value = "";
+  } else if (e.target.id === "cleanSince" || e.target.id === "cleanUntil") $("#cleanAge").value = "";
+  cleanReset();
+};
+$("#cleanupForm").onsubmit = async e=>{
+  e.preventDefault();
+  cleanReset();
+  const run = cleanRun;
+  const where = {account:cleanup.dataset.account,folder:$("#cleanFolder").value};
+  $("#cleanFind").disabled = true;
+  $("#cleanStatus").textContent = "Suche läuft …";
+  try {
+    const data = await request("/action",{...where,action:"cleanfind",since:$("#cleanSince").value,
+      until:$("#cleanUntil").value,sender:$("#cleanSender").value,subject:$("#cleanSubject").value});
+    if (run !== cleanRun) return;
+    cleanFound = {...where,validity:data.validity,ids:data.ids,total:data.total,permanent:data.permanent};
+    const number = data.total === 1 ? "1 Nachricht" : count(data.total)+" Nachrichten";
+    $("#cleanStatus").textContent = !data.total ? "Keine passenden Nachrichten." :
+      number+" gefunden"+(data.total > data.rows.length ? " (angezeigt: die neuesten "+data.rows.length+")" : "")+".";
+    $("#cleanDelete").hidden = !data.total;
+    $("#cleanDelete span").textContent = " "+number+(data.permanent ? " endgültig löschen" : " in den Papierkorb");
+    for (const m of data.rows) {
+      const row = element("div","","cleanRow");
+      row.append(element("time",date(m.sent)),element("span",m.sender || "Unbekannt","cut"),
+        element("span",m.subject || "(Ohne Betreff)","cut"));
+      $("#cleanRows").append(row);
+    }
+  } catch (error) { if (run === cleanRun) $("#cleanStatus").textContent = error.message; }
+  finally { if (run === cleanRun) $("#cleanFind").disabled = false; }
+};
+$("#cleanDelete").onclick = ()=>{
+  if (!cleanFound) return;
+  if (emptying) return toast("Bitte warten, bis der vorige Vorgang ausgeführt ist.");
+  const {total,permanent,...where} = cleanFound;
+  const what = (total === 1 ? "1 Nachricht" : count(total)+" Nachrichten")+" aus „"+folderName(where.folder)+"“";
+  cleanup.close();
+  // Starts after a moment, in which it can be taken back (no confirmation questions).
+  emptying = setTimeout(async ()=>{
+    try {
+      const result = await request("/action",{...where,action:"cleandelete"});
+      toast(what+(result.permanent ? " endgültig gelöscht." : " in den Papierkorb verschoben."));
+    } catch (error) { toast(error.message); }
+    emptying = null;
+    if (live && account === where.account) refresh();
+  },8000);
+  toast(what+(permanent ? " werden in 8 Sekunden endgültig gelöscht." : " kommen in 8 Sekunden in den Papierkorb."),
+    "Rückgängig",()=>{ clearTimeout(emptying); emptying = null; });
+};
 async function download(key,name,index) {
   try {
     const blob = await request(index === undefined ? "/eml":"/file",{...locationArgs(),key,index},true);

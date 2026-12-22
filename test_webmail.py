@@ -194,6 +194,41 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(moved, numbers)
         self.post(dict(action="expunge", folder="INBOX", all=True), 400)
 
+    def test_cleanup_searches_one_folder_and_deletes_what_it_found(self):
+        sent = []
+
+        def uid(action, *args):
+            sent.append((action, args, getattr(self.client, "literal", None)))
+            self.client.literal = None
+            if action == "SEARCH":
+                return "OK", [b"1 2 3 7" if "FROM" in args else b"2 3 7 9"]
+            if action == "FETCH":
+                return "OK", [(b"1 (UID 7 BODY[] {20}", b"Subject: Werbung\r\n\r\n"), b")"]
+            return "OK", [None]
+        self.client.uid.side_effect = uid
+        self.client.capabilities = ("MOVE", "SORT", "UIDPLUS")
+        answer = json.loads(self.post(dict(action="cleanfind", folder="INBOX", since="2026-01-05",
+                                           until="2026-02-28", sender="Müller", subject="Werbung")))
+        self.assertEqual((answer["total"], answer["ids"], answer["permanent"]), (3, "2:3,7", False))
+        searches = [(args, literal) for action, args, literal in sent if action == "SEARCH"]
+        self.assertEqual([literal for _, literal in searches], ["Müller".encode(), b"Werbung"])
+        for args, _ in searches:  # Both days included.
+            self.assertIn("5-Jan-2026", args)
+            self.assertIn("1-Mar-2026", args)
+        self.client.select.assert_called_with('"INBOX"', readonly=True)
+        sent.clear()
+        data = dict(action="cleandelete", folder="INBOX", ids="2:3,7", validity=9)
+        self.assertEqual(json.loads(self.post(data)), {"count": 3, "permanent": False})
+        self.assertEqual([(action, args) for action, args, _ in sent], [("MOVE", ("2:3,7", '"Trash"'))])
+        sent.clear()
+        self.assertEqual(json.loads(self.post(dict(data, folder="Trash")))["permanent"], True)
+        self.assertEqual([action for action, _, _ in sent], ["STORE", "EXPUNGE"])
+        sent.clear()
+        self.post(dict(data, validity=8), 422)  # The folder was renumbered in the meantime.
+        self.post(dict(data, ids="1:*"), 400)
+        self.post(dict(action="cleanfind", folder="INBOX"), 422)  # No criterion: not the whole folder.
+        self.assertEqual(sent, [])
+
     def test_spam_mark(self):
         head = (b"Subject: x\r\nX-Spamd-Result: default: False [7.20 / 15.00];\r\n R_BAD(3.00)\r\n\r\n")
 

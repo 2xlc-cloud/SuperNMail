@@ -37,6 +37,7 @@
     <div id="today"></div><span id="day"></span>
     <div class="space"></div>
     <button id="compose" hidden data-icon="edit" title="Neue Nachricht"> Schreiben</button>
+    <button id="cleanupOpen" class="online" data-icon="broom" title="Aufräumen"></button>
     <button id="full" data-icon="full" title="Vollbild"></button>
     <button id="settings" data-icon="settings" title="Ansicht einstellen"></button>
     <button id="logout" data-icon="power" title="Abmelden" hidden></button>
@@ -132,6 +133,25 @@
     <p id="folderError" role="alert"></p>
     <div class="line"><button type="button" id="folderCancel">Abbrechen</button><button class="primary" id="folderSave">Speichern</button></div>
   </form>
+</dialog>
+<dialog id="cleanup" aria-labelledby="cleanupTitle">
+  <div class="line"><h2 id="cleanupTitle">Aufräumen</h2><button type="button" id="cleanupClose">Schließen ✕</button></div>
+  <form id="cleanupForm">
+    <label class="wide">Ordner <select id="cleanFolder"></select></label>
+    <label>Von <input type="date" id="cleanSince"></label>
+    <label>Bis <input type="date" id="cleanUntil"></label>
+    <label class="wide">Älter als <select id="cleanAge">
+      <option value="">–</option><option value="1">1 Monat</option><option value="3">3 Monate</option>
+      <option value="6">6 Monate</option><option value="12">1 Jahr</option><option value="24">2 Jahre</option>
+      <option value="60">5 Jahre</option></select></label>
+    <label class="wide">Absender <input id="cleanSender" maxlength="200" autocomplete="off" placeholder="Name, Adresse oder Domain"></label>
+    <label class="wide">Betreff <input id="cleanSubject" maxlength="200" autocomplete="off" placeholder="Teil des Betreffs"></label>
+    <button class="primary" id="cleanFind">Suchen</button>
+  </form>
+  <small>Gesucht wird nur im gewählten Ordner, nicht in seinen Unterordnern. Das Archiv am PC bleibt erhalten.</small>
+  <p id="cleanStatus" role="status"></p>
+  <button type="button" id="cleanDelete" data-icon="trash" hidden><span></span></button>
+  <div id="cleanRows"></div>
 </dialog>
 <div id="toast" role="status" popover="manual"><span></span><button type="button" id="toastAction" hidden></button><button type="button" id="toastClose" title="Meldung schließen">✕</button></div>
 <dialog id="prefs" aria-labelledby="prefsTitle">
