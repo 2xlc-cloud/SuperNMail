@@ -174,7 +174,13 @@ function navigation() {
     item.title = name || label;
     if (depth) item.style.paddingLeft = (12+22*depth)+"px";
     item.append(icon(role),element("span",label,"cut"),element("small",count(n)));
-    nav.append(item);
+    const total = live && role === "trash" ? box.folders.find(f=>f[0]===name)?.[3] : 0;
+    if (total) {
+      const line = element("div","","navLine"), clear = button("✕",()=>emptyLater({...locationArgs(),folder:name},label));
+      clear.title = "Papierkorb endgültig leeren ("+count(total)+")";
+      line.append(item,clear);
+      nav.append(line);
+    } else nav.append(item);
     if (active) $("#scope").textContent = label;
   }
   const unread = live && box.folders?.find(f=>f[0]==="INBOX")?.[4];
@@ -353,22 +359,23 @@ function showCounts(data) {
 }
 // Deleting is final: it starts after a moment, in which it can be taken back.
 let emptying = null, listTotal = 0, whole = false;
-$("#empty").onclick = ()=>{
-  const where = locationArgs(), label = folderName(folder);
+function emptyLater(where,label,forever=false) {
+  if (emptying) return toast("Bitte warten, bis der vorige Vorgang ausgeführt ist.");
   $("#emptyBar").hidden = true;
   const run = async ()=>{
     try {
-      const result = await request("/action",{...where,action:"empty"});
+      const result = await request("/action",{...where,action:"empty",forever});
       toast((result.deleted === 1 ? "1 Nachricht":count(result.deleted)+" Nachrichten")+" endgültig gelöscht.");
     } catch (e) { toast(e.message); }
     emptying = null;
-    if (live && account === where.account && folder === where.folder) refresh();
+    if (live && account === where.account) refresh();
   };
   emptying = setTimeout(run,8000);
   toast("„"+label+"“ wird in 8 Sekunden endgültig geleert.","Rückgängig",()=>{
-    clearTimeout(emptying); emptying = null; loadList(offset);
+    clearTimeout(emptying); emptying = null; if (live) loadList(offset);
   });
-};
+}
+$("#empty").onclick = ()=>emptyLater(locationArgs(),folderName(folder));
 const listArgs = () => ({...locationArgs(),...filters(),offset,q:query,sort:$("#sort").value});
 // New mail appears by itself. Rows that stay keep their element, so selection,
 // the open message and the scroll position are not disturbed.
@@ -482,6 +489,8 @@ function updateSelection() {
   for (const [name] of box.folders) if (name !== folder) move.add(new Option(folderName(name),name));
   move.hidden = !box.movable;
   $("#selTrash").hidden = !box.movable || !trash || trash === folder;
+  // Suggested for large amounts, which would only fill the trash. There the folder has its own button.
+  $("#selForever").hidden = !whole || listTotal <= 1000 || trash === folder;
   const spam = spamAction();
   $("#selSpam").hidden = !spam;
   $("#selSpam").textContent = spam?.label || "";
@@ -559,6 +568,12 @@ async function changeSelected(action,value,target) {
 }
 const trashSelected = () => { if (!$("#selTrash").hidden) changeSelected("move",true,trashFolder()); };
 $("#selClear").onclick = clearSelection;
+$("#selForever").onclick = ()=>{
+  if (!whole || emptying) return;
+  const where = locationArgs(), label = folderName(folder);
+  clearSelection();
+  emptyLater(where,label,true);
+};
 $("#selAll").onclick = selectAll;
 $("#selRead").onclick = ()=>changeSelected("seen",true);
 $("#selUnread").onclick = ()=>changeSelected("seen",false);
@@ -577,7 +592,7 @@ let cleanFound = null, cleanRun = 0;
 const cleanup = $("#cleanup");
 function cleanReset() {
   cleanFound = null; ++cleanRun;
-  $("#cleanDelete").hidden = true;
+  $("#cleanDelete").hidden = $("#cleanHint").hidden = true;
   $("#cleanStatus").textContent = "";
   $("#cleanRows").replaceChildren();
   $("#cleanFind").disabled = false;
@@ -622,6 +637,8 @@ $("#cleanupForm").onsubmit = async e=>{
       number+" gefunden"+(data.total > data.rows.length ? " (angezeigt: die neuesten "+data.rows.length+")" : "")+".";
     $("#cleanDelete").hidden = !data.total;
     $("#cleanDelete span").textContent = " "+number+(data.permanent ? " endgültig löschen" : " in den Papierkorb");
+    $("#cleanHint").hidden = data.permanent || data.total <= 1000;
+    $("#cleanForever").textContent = number+" direkt endgültig löschen";
     for (const m of data.rows) {
       const row = element("div","","cleanRow");
       row.append(element("time",date(m.sent)),element("span",m.sender || "Unbekannt","cut"),
@@ -631,16 +648,17 @@ $("#cleanupForm").onsubmit = async e=>{
   } catch (error) { if (run === cleanRun) $("#cleanStatus").textContent = error.message; }
   finally { if (run === cleanRun) $("#cleanFind").disabled = false; }
 };
-$("#cleanDelete").onclick = ()=>{
+function cleanRemove(forever) {
   if (!cleanFound) return;
   if (emptying) return toast("Bitte warten, bis der vorige Vorgang ausgeführt ist.");
-  const {total,permanent,...where} = cleanFound;
+  const {total,permanent:inTrash,...where} = cleanFound;
+  const permanent = inTrash || forever;
   const what = (total === 1 ? "1 Nachricht" : count(total)+" Nachrichten")+" aus „"+folderName(where.folder)+"“";
   cleanup.close();
   // Starts after a moment, in which it can be taken back (no confirmation questions).
   emptying = setTimeout(async ()=>{
     try {
-      const result = await request("/action",{...where,action:"cleandelete"});
+      const result = await request("/action",{...where,action:"cleandelete",forever});
       toast(what+(result.permanent ? " endgültig gelöscht." : " in den Papierkorb verschoben."));
     } catch (error) { toast(error.message); }
     emptying = null;
@@ -648,7 +666,9 @@ $("#cleanDelete").onclick = ()=>{
   },8000);
   toast(what+(permanent ? " werden in 8 Sekunden endgültig gelöscht." : " kommen in 8 Sekunden in den Papierkorb."),
     "Rückgängig",()=>{ clearTimeout(emptying); emptying = null; });
-};
+}
+$("#cleanDelete").onclick = ()=>cleanRemove(false);
+$("#cleanForever").onclick = ()=>cleanRemove(true);
 async function download(key,name,index) {
   try {
     const blob = await request(index === undefined ? "/eml":"/file",{...locationArgs(),key,index},true);

@@ -76,6 +76,7 @@
       <button type="button" id="selUnread">Ungelesen</button>
       <button type="button" id="selSpam" hidden></button>
       <select id="selMove" aria-label="Auswahl verschieben"></select>
+      <button type="button" id="selForever" hidden title="Ohne Umweg über den Papierkorb">Direkt endgültig löschen</button>
       <button type="button" id="selTrash" data-icon="trash" title="In den Papierkorb (Entf)"> Löschen</button>
     </div>
     <div id="emptyBar" hidden><button type="button" id="empty"></button></div>
@@ -152,6 +153,8 @@
   <small>Gesucht wird nur im gewählten Ordner, nicht in seinen Unterordnern. Das Archiv am PC bleibt erhalten.</small>
   <p id="cleanStatus" role="status"></p>
   <button type="button" id="cleanDelete" data-icon="trash" hidden><span></span></button>
+  <div id="cleanHint" hidden><p>Mehr als 1000 Nachrichten: Vorschlag, sie direkt zu löschen, ohne Umweg über den Papierkorb.</p>
+    <button type="button" id="cleanForever"></button></div>
   <div id="cleanRows"></div>
 </dialog>
 <div id="toast" role="status" popover="manual"><span></span><button type="button" id="toastAction" hidden></button><button type="button" id="toastClose" title="Meldung schließen">✕</button></div>

@@ -110,6 +110,13 @@ class LiveTests(unittest.TestCase):
         self.client.uid.assert_not_called()
         self.assertEqual(json.loads(self.post(dict(action="empty", folder="Trash"))), dict(deleted=1))
         self.assertEqual(self.client.uid.call_args.args, ("EXPUNGE", "27"))
+        # Any other folder only when the trash is to be skipped.
+        self.client.uid.reset_mock()
+        self.assertEqual(json.loads(self.post(dict(action="empty", folder="INBOX", forever=True))), dict(deleted=1))
+        self.assertEqual(self.client.uid.call_args.args, ("EXPUNGE", "27"))
+        self.client.uid.reset_mock()
+        self.post(dict(action="cleandelete", folder="INBOX", ids="2:3", validity=9, forever=True))
+        self.assertEqual([c.args[0] for c in self.client.uid.call_args_list], ["STORE", "EXPUNGE"])
 
     def test_folders(self):
         self.client.list.return_value = "OK", [b'() "/" INBOX', b'() "/" Projekte', b'() "/" Projekte/Alt',

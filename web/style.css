@@ -302,5 +302,11 @@ section{overflow:auto}
 @media (max-width:740px){#cleanupForm label{grid-column:span 3}#cleanupForm label.wide{grid-column:1/-1}}
 #cleanupForm input,#cleanupForm select{width:100%;min-width:0;border:1px solid var(--muted);border-radius:5px;padding:7px 8px;background:var(--paper);color:inherit;font:inherit}
 #cleanDelete{width:100%;justify-content:center;border:1px solid var(--accent);border-radius:5px;padding:9px;margin-bottom:8px}
+#cleanHint{margin-bottom:8px}
+#cleanHint p{margin:6px 0}
+#cleanForever{width:100%;justify-content:center;border:1px solid var(--line);border-radius:5px;padding:9px}
+.navLine{display:flex;align-items:center;flex-shrink:0;gap:4px}
+.navLine>button:first-child{flex:1;min-width:0}
+nav .navLine>button:last-child{width:auto;padding:3px 8px;margin-right:6px;font-size:.85em;border:1px solid var(--line);border-radius:5px}
 .cleanRow{display:grid;grid-template-columns:6.5em minmax(0,1fr) minmax(0,2fr);gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
 @media (max-width:740px){.cleanRow{grid-template-columns:6.5em minmax(0,1fr)}.cleanRow span:last-child{grid-column:2}}

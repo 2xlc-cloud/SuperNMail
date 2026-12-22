@@ -87,9 +87,9 @@ def remove_draft(client, ref):
     checked(client.uid("EXPUNGE", uid))
 
 
-def empty_folder(client, folder):
-    """Permanently delete everything in a trash or spam folder."""
-    if not any(f[0] == folder and f[2] in ("trash", "junk") for f in folders(client)):
+def empty_folder(client, folder, forever=False):
+    """Permanently delete everything in a folder: trash or spam, any other one only if asked for (forever)."""
+    if not any(f[0] == folder and (forever or f[2] in ("trash", "junk")) for f in folders(client)):
         raise ValueError
     if "UIDPLUS" not in client.capabilities:
         raise MailError("Der Server unterstützt kein gezieltes Löschen (UIDPLUS).")
@@ -163,7 +163,8 @@ def cleanup_delete(client, data):
         raise ValueError
     parts = ids.split(",")
     total = sum(int(part.split(":")[-1]) - int(part.split(":")[0]) + 1 for part in parts)
-    permanent = removes_for_good(client, folder)
+    # "forever" skips the trash; the folder is checked in any case.
+    permanent = removes_for_good(client, folder) or data.get("forever") is True
     if permanent:
         if "UIDPLUS" not in client.capabilities:
             raise MailError("Der Server unterstützt kein gezieltes Löschen (UIDPLUS).")
@@ -426,7 +427,7 @@ class Mailbox:
             if data["action"] == "cleandelete":
                 return cleanup_delete(client, data)
             if data["action"] == "empty":
-                return dict(deleted=empty_folder(client, folder))
+                return dict(deleted=empty_folder(client, folder, data.get("forever") is True))
             if data["action"] == "mkfolder":
                 return dict(folder=make_folder(client, data["name"], data.get("parent")))
             if data["action"] == "renamefolder":
