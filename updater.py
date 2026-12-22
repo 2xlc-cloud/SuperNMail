@@ -216,6 +216,7 @@ def install_update(info, install_dir, *, fetch=default_fetch, smoke_test=_defaul
     missing = [name for name in names + [SUMS_NAME, SIG_NAME] if name not in info.assets]
     if missing:
         raise UpdateError(f"Die Release enthält nicht alle benötigten Dateien: {', '.join(missing)}")
+    remove_old_leftovers(install_dir)
     work = os.path.join(install_dir, f".update-{os.urandom(6).hex()}")
     os.mkdir(work)
     replaced = []
@@ -244,7 +245,7 @@ def install_update(info, install_dir, *, fetch=default_fetch, smoke_test=_defaul
             current = os.path.join(install_dir, name)
             backup = current + ".old"
             if os.path.exists(backup):
-                os.remove(backup)
+                discard(backup)
             os.replace(current, backup)
             replaced.append(name)
             os.replace(os.path.join(work, name), current)
@@ -265,6 +266,24 @@ def install_update(info, install_dir, *, fetch=default_fetch, smoke_test=_defaul
         shutil.rmtree(work, ignore_errors=True)
 
 
+def discard(path):
+    """Delete a previous version. A program that still runs (the Windows service) cannot be deleted on
+    Windows, only renamed: it is set aside and removed by a later update."""
+    try:
+        os.remove(path)
+    except OSError:
+        os.replace(path, f"{path}-{os.urandom(4).hex()}")
+
+
+def remove_old_leftovers(install_dir):
+    for name in ASSETS:
+        for left in Path(install_dir).glob(name + ".old-*"):
+            try:
+                left.unlink()
+            except OSError:
+                pass  # Still running.
+
+
 def rollback(install_dir):
     """Restores the programs saved before the last update (.old)."""
     restored = []
@@ -273,11 +292,13 @@ def rollback(install_dir):
         backup = current + ".old"
         if os.path.isfile(backup):
             if os.path.exists(current):
+                if os.path.exists(current + ".bad"):
+                    discard(current + ".bad")
                 os.replace(current, current + ".bad")
             os.replace(backup, current)
             restored.append(name)
             try:
-                os.remove(current + ".bad")
+                discard(current + ".bad")
             except OSError:
                 pass
     if not restored:

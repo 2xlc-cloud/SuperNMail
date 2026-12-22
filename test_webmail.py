@@ -229,6 +229,18 @@ class LiveTests(unittest.TestCase):
         self.post(dict(action="cleanfind", folder="INBOX"), 422)  # No criterion: not the whole folder.
         self.assertEqual(sent, [])
 
+    def test_mark_whole_folder_as_read(self):
+        sent = []
+
+        def uid(action, *args):
+            sent.append((action, args))
+            return "OK", [b"4 5 6 9" if action == "SEARCH" else None]
+        self.client.uid.side_effect = uid
+        answer = json.loads(self.post(dict(action="seen", value=True, folder="INBOX", all=True)))
+        self.assertEqual(answer, {"count": 4})
+        self.assertEqual(sent, [("SEARCH", (None, "UNDELETED", "UNSEEN")),
+                                ("STORE", ("4:6,9", "+FLAGS.SILENT", r"(\Seen)"))])
+
     def test_spam_mark(self):
         head = (b"Subject: x\r\nX-Spamd-Result: default: False [7.20 / 15.00];\r\n R_BAD(3.00)\r\n\r\n")
 

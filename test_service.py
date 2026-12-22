@@ -8,6 +8,7 @@ from unittest.mock import patch
 import archive
 import mail_service
 import service_management
+import updater
 import web_access
 from archive_set import ArchiveSet
 from sync_lock import SyncLock
@@ -77,6 +78,29 @@ class ServiceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as data:
             problems = mail_service.fetch_all(Path(data), Event(), lambda text: None)
             self.assertEqual(len(problems), 1)
+
+    def test_update_sets_a_running_old_version_aside(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old = Path(folder, "SuperNMail.exe.old")
+            old.write_bytes(b"running")
+            with patch("updater.os.remove", side_effect=PermissionError(5, "Zugriff verweigert")):
+                updater.discard(str(old))
+            self.assertFalse(old.exists())
+            aside = list(Path(folder).glob("SuperNMail.exe.old-*"))
+            self.assertEqual([p.read_bytes() for p in aside], [b"running"])
+            updater.remove_old_leftovers(folder)
+            self.assertEqual(list(Path(folder).iterdir()), [])
+
+    def test_version_of_the_running_service(self):
+        with tempfile.TemporaryDirectory() as data:
+            self.assertIsNone(mail_service.running_version(data))
+            log = mail_service.Log(data)
+            log("SuperNMail 1.50.1: Dienst gestartet (Abruf alle 30 Minuten, Webzugriff an).")
+            log("SuperNMail 1.52.0: Dienst gestartet (Abruf alle 30 Minuten, Webzugriff an).")
+            log("Abruf beendet: 0 neu gesichert")
+            self.assertEqual(mail_service.running_version(data), "1.52.0")
+            log.path.replace(Path(data, "Dienst.log.1"))
+            self.assertEqual(mail_service.running_version(data), "1.52.0")
 
     def test_web_stays_off_without_setting(self):
         with tempfile.TemporaryDirectory() as data:

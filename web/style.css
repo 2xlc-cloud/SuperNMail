@@ -48,6 +48,8 @@ nav .active svg,.marked{color:var(--accent)}
 section{background:var(--paper);border-right:1px solid var(--line)}
 .bar,footer{padding:12px 14px;justify-content:space-between}
 .bar{border-bottom:1px solid var(--line)}
+section>.bar{gap:2px;padding-inline:8px}
+section>.bar button{padding-inline:6px}
 #scope{font-size:1.133rem;font-weight:450}
 .info{padding:7px 14px;border:0}
 #filters,#search{padding:8px 14px;flex-wrap:wrap}

@@ -4,6 +4,7 @@ Runs as `SuperNMail.exe --run service --data <folder> --interval <minutes> [--we
 Windows account that set up SuperNMail, because the saved passwords can only be read by that account.
 """
 import os
+import re
 import sqlite3
 import sys
 import threading
@@ -119,6 +120,19 @@ class Log:
                 file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {text}\n")
         except OSError:
             pass
+
+
+def running_version(data):
+    """The version that last reported its start in the service log; None if the log tells nothing."""
+    for name in (LOG, Path(LOG).with_suffix(".log.1").name):
+        try:
+            text = (Path(data) / name).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        found = re.findall(rf"{re.escape(APP_NAME)} (\S+): Dienst gestartet", text)
+        if found:
+            return found[-1]
+    return None
 
 
 def fetch_all(data, stop, log):

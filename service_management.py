@@ -83,13 +83,13 @@ def service_arguments(data, minutes, web):
     return command + (["--web"] if web else [])
 
 
-def launch_elevated():
-    """Open the service management in a new process with administrator approval (the Windows consent window)."""
+def launch_elevated(argument="--manage-service"):
+    """Open the service management (or restart the service) in a new process with administrator approval (the Windows consent window)."""
     shell = ctypes.WinDLL("shell32", use_last_error=True)
     shell.ShellExecuteW.argtypes = (wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR,
                                     wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_int)
     shell.ShellExecuteW.restype = wintypes.HINSTANCE
-    parts = program_command("--manage-service")
+    parts = program_command(argument)
     result = shell.ShellExecuteW(None, "runas", parts[0], subprocess.list2cmdline(parts[1:]),
                                  str(Path(parts[0]).parent), 1)
     if (result or 0) <= 32:

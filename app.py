@@ -27,6 +27,7 @@ import pushover
 from settings import (INTERVALS, MINIMIZED_ARGUMENT, SPAM_THRESHOLDS, Settings, autostart_command, autostart_entry,
                       migrate_autostart, set_autostart)
 from tray import TrayIcon, signal_running_instance
+import mail_service
 import service_management
 import transfer
 import updater
@@ -117,6 +118,7 @@ class MailArchive(DatabaseTab):
         root.after(100, self.poll)
         threading.Thread(target=self.background_work, daemon=True, name="Hintergrundarbeit").start()
         root.after(10_000, self.scheduled_update_check)
+        root.after(3_000, self.renew_service)
 
     def update_theme(self):
         apply_theme(self.root, self.theme)
@@ -442,6 +444,21 @@ class MailArchive(DatabaseTab):
                 self.events.put(("pushover_test", str(error)))
 
         threading.Thread(target=work, daemon=True).start()
+
+    def renew_service(self):
+        """After an update the Windows service still runs the previous program: restart it (Windows asks first)."""
+        if not getattr(sys, "frozen", False):
+            return
+        try:
+            info = service_management.service_info()
+            running = mail_service.running_version(self.data)
+            if not (info.own and info.state == "Running" and running and running != VERSION_TEXT):
+                return
+            self.status.set(f"Der Windows-Dienst läuft noch mit Version {running} und wird neu gestartet …")
+            service_management.launch_elevated("--restart-service")
+        except OSError:
+            self.status.set("Der Windows-Dienst läuft noch in der alten Version · "
+                            "Einstellungen → Windows-Dienst → Neu starten")
 
     def manage_service(self):
         try:
@@ -2084,8 +2101,17 @@ if __name__ == "__main__":
             sys.exit(1)
         sys.exit(0)
     if sys.argv[1:3] == ["--run", "service"]:  # The Windows service: no window, no other instance check.
-        import mail_service
         sys.exit(mail_service.main(sys.argv[3:]))
+    if "--restart-service" in sys.argv[1:]:  # Elevated, after an update.
+        try:
+            service_management.restart_service()
+        except Exception as error:
+            root = tk.Tk()
+            root.withdraw()
+            messagebox.showerror(f"{APP_NAME} – Windows-Dienst",
+                                 f"Der Dienst konnte nicht neu gestartet werden.\n{error}", parent=root)
+            sys.exit(1)
+        sys.exit(0)
     if "--manage-service" in sys.argv[1:]:  # Started with administrator rights from the settings.
         import service_dialog
         _settings = Settings(DATA)

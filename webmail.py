@@ -439,7 +439,9 @@ class Mailbox:
                 if getattr(client, "sock", None):
                     client.sock.settimeout(120)
                 select(client, folder, True)
-                uids = list(map(int, checked(client.uid("SEARCH", None, "UNDELETED"))[0].split()))
+                # Marking as read only needs the unread ones; their number is then the number changed.
+                unread = ("UNSEEN",) if action == "seen" and data["value"] else ()
+                uids = list(map(int, checked(client.uid("SEARCH", None, "UNDELETED", *unread))[0].split()))
                 parts = number_set(uids)
                 chunks = [",".join(parts[i:i + 500]) for i in range(0, len(parts), 500)]
                 total = len(uids)

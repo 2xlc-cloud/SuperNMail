@@ -19,6 +19,7 @@ const paths = {
   clip:"M21 11l-9 9a6 6 0 0 1-8-8l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8",
   minimize:"M5 19h14", close:"M5 5l14 14M19 5 5 19",
   select:"M4 4h16v16H4Zm4 8 3 3 5-6",
+  readall:"M2 12l5 5L18 6M12 16l1 1L23 7",
   broom:"M19 3l-7 9M8 11l8 6-4 5-9-5Zm-1 7 2-3m2 5 2-3"
 };
 function icon(name) {
@@ -509,6 +510,19 @@ function setMulti(value) {
   remember("multi",multi);
 }
 $("#selectMode").onclick = ()=>setMulti(!multi);
+// The whole folder, whatever the list currently shows.
+$("#readAll").onclick = async ()=>{
+  if (!live || changing) return;
+  const where = locationArgs();
+  changing = true;
+  try {
+    const result = await request("/action",{...where,all:true,action:"seen",value:true});
+    toast(!result.count ? "Keine ungelesenen Nachrichten in „"+folderName(where.folder)+"“." :
+      (result.count === 1 ? "1 Nachricht" : count(result.count)+" Nachrichten")+" als gelesen markiert.");
+    if (result.count && where.account === account && where.folder === folder) refresh();
+  } catch (e) { toast(e.message); }
+  finally { changing = false; }
+};
 function selectAll() {
   setMulti(true);
   for (const row of rows.querySelectorAll(".row")) selected.add(row.dataset.key);
